@@ -1,5 +1,7 @@
 # Orrery — bug reports and feedback
 
+<img src=".github/icon.png" width="128" alt="Orrery icon">
+
 This repository is the public issue tracker of **Orrery**, a NeoForge 1.21.1 mod where every planet is
 a finite world that wraps around, under a sky where every planet moves on a real orbit.
 
