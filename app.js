@@ -2,10 +2,13 @@
 'use strict'
 const W = window.WIKI
 const PUB = W.meta.edition === 'public'   // the players' wiki: English, no internal docs
-const T = (fr, en) => PUB ? en : fr
+// Language: the dev edition is French; the players' edition is English by default with a French switch.
+let LANG = PUB ? (() => { try { return localStorage.getItem('wiki.lang') || 'en' } catch (e) { return 'en' } })() : 'fr'
+// T(fr, en[, frPublic]): frPublic replaces a French text that names internal docs or repository paths
+const T = (fr, en, frPub) => LANG === 'fr' ? (PUB && frPub !== undefined ? frPub : fr) : en
 const $ = s => document.querySelector(s)
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const fmt = n => (n == null ? '—' : Number(n).toLocaleString(PUB ? 'en-US' : 'fr-FR', { maximumFractionDigits: n < 10 ? 2 : 0 }))
+const fmt = n => (n == null ? '—' : Number(n).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-US', { maximumFractionDigits: n < 10 ? 2 : 0 }))
 const enc = s => encodeURIComponent(s)
 const R = W.recipes            // [[id, recipe]]
 const RBYID = new Map(R.map(([id, r], i) => [id, i]))
@@ -79,7 +82,8 @@ function slot (s, cls) {
   return `<span class="slot ${u.kind === 'tag' ? 'tag' : ''} ${cls || ''}"${tagAttr}${cyc}><a href="#/item/${enc(first)}" data-item="${esc(first)}">${icon(itemInfo(first)[2], 32)}</a>${n}</span>`
 }
 const typeName = t => W.typeNames[t] || t
-const ST = { removed: [T('retirée', 'removed'), 'b-removed'], modified: [T('modifiée', 'changed'), 'b-modified'], added: [T('ajoutée par le pack', 'added by the pack'), 'b-added'] }
+const why = w => (LANG === 'fr' && W.whyFr && W.whyFr[w]) || w
+const ST_ = () => ({ removed: [T('retirée', 'removed'), 'b-removed'], modified: [T('modifiée', 'changed'), 'b-modified'], added: [T('ajoutée par le pack', 'added by the pack'), 'b-added'] })
 function recipeBody (r, repl) {
   const isRep = s => repl && repl.some(([, to]) => JSON.stringify(s) === JSON.stringify(to))
   let ins
@@ -91,13 +95,13 @@ function recipeBody (r, repl) {
   return `<div class="rb">${ins}<span class="arrow">➜</span><div class="outs">${(r.o || []).map(s => slot(s)).join('') || '<span class="muted small">?</span>'}</div></div>`
 }
 function recipeCard (id, r) {
-  const st = r.st ? ST[r.st] : null
+  const st = r.st ? ST_()[r.st] : null
   const ns = id.split(':')[0]
   let h = `<div class="recipe ${r.st || ''}"><div class="rh"><span class="ty">${esc(typeName(r.t))}</span>` +
     `<span>· ${modLink(ns)}</span>${st ? `<span class="badge ${st[1]}">${st[0]}</span>` : ''}` +
     `<span class="muted" style="margin-left:auto" title="${T('identifiant de recette', 'recipe id')}">${esc(id)}</span></div>`
   h += recipeBody(r, r.rep)
-  if (r.why) h += `<div class="why">${esc(r.why)}${r.src && !PUB ? ` <span class="muted">— ${esc(r.src)}</span>` : ''}</div>`
+  if (r.why) h += `<div class="why">${esc(why(r.why))}${r.src && !PUB ? ` <span class="muted">— ${esc(r.src)}</span>` : ''}</div>`
   if (r.b) h += `<details class="before"><summary class="lbl">${T('Recette d\'origine', 'Original recipe')}</summary>${recipeBody(r.b)}</details>`
   return h + '</div>'
 }
@@ -160,35 +164,42 @@ pages.home = () => {
 }
 
 function homePublic (pl, removed, modified, added) {
-  return page('Home', '', `
-  <h1>The Orrery wiki</h1>
-  <p class="lead">Finite planets that loop: walk east long enough and you come back from the west. This wiki covers the
+  const nq = W.quests.chapters.reduce((a, c) => a + c.quests.length, 0)
+  const nm = W.quests.chapters.filter(c => c.group === 'manuals').length
+  return page(T('Accueil', 'Home'), '', `
+  <h1>${T('Le wiki d\'Orrery', 'The Orrery wiki')}</h1>
+  <p class="lead">${T(`Des planètes finies qui bouclent : marche assez longtemps vers l'est et tu reviens par l'ouest. Ce wiki couvre le mod
+  <b>Orrery</b> et le modpack <b>Orrery: Finite Worlds</b> : les mondes, chaque mod du pack, leurs recettes avec ce que le pack a changé,
+  la fin de jeu et le questbook.`, `Finite planets that loop: walk east long enough and you come back from the west. This wiki covers the
   <b>Orrery</b> mod and the <b>Orrery: Finite Worlds</b> modpack: the worlds, every mod in the pack, their recipes with
-  what the pack changed, the endgame and the questbook.</p>
+  what the pack changed, the endgame and the questbook.`)}</p>
   <div class="grid">
-    <a class="card" href="#/planets"><div class="stat">${pl.length}</div><h3>Worlds that loop</h3><div class="muted small">sizes, orbits, resources and stocks</div></a>
-    <a class="card" href="#/mods"><div class="stat">${W.mods.length}</div><h3>Mods</h3><div class="muted small">what each one does and what the pack changed</div></a>
-    <a class="card" href="#/retouches"><div class="stat">${removed + modified + added}</div><h3>Recipes changed by the pack</h3><div class="muted small">${removed} removed · ${modified} changed · ${added} added</div></a>
-    <a class="card" href="#/endgame"><div class="stat">7</div><h3>Grand Orrery pieces</h3><div class="muted small">the endgame craft, full tree</div></a>
-    <a class="card" href="#/quests"><div class="stat">${W.quests.chapters.reduce((a, c) => a + c.quests.length, 0)}</div><h3>Quests</h3><div class="muted small">${W.quests.chapters.length} chapters, ${W.quests.chapters.filter(c => c.group === 'manuals').length} of them mod manuals</div></a>
-    <a class="card" href="#/interactions"><div class="stat">${fmt(R.length)}</div><h3>Recipes</h3><div class="muted small">and the links they draw between mods</div></a>
+    <a class="card" href="#/planets"><div class="stat">${pl.length}</div><h3>${T('Mondes qui bouclent', 'Worlds that loop')}</h3><div class="muted small">${T('tailles, orbites, ressources et stocks', 'sizes, orbits, resources and stocks')}</div></a>
+    <a class="card" href="#/mods"><div class="stat">${W.mods.length}</div><h3>Mods</h3><div class="muted small">${T('ce que fait chacun et ce que le pack a changé', 'what each one does and what the pack changed')}</div></a>
+    <a class="card" href="#/retouches"><div class="stat">${removed + modified + added}</div><h3>${T('Recettes changées par le pack', 'Recipes changed by the pack')}</h3><div class="muted small">${T(`${removed} retirées · ${modified} modifiées · ${added} ajoutées`, `${removed} removed · ${modified} changed · ${added} added`)}</div></a>
+    <a class="card" href="#/endgame"><div class="stat">7</div><h3>${T('Pièces du grand planétaire', 'Grand Orrery pieces')}</h3><div class="muted small">${T('le craft de fin de jeu, arbre complet', 'the endgame craft, full tree')}</div></a>
+    <a class="card" href="#/quests"><div class="stat">${nq}</div><h3>${T('Quêtes', 'Quests')}</h3><div class="muted small">${T(`${W.quests.chapters.length} chapitres, dont ${nm} manuels de mods`, `${W.quests.chapters.length} chapters, ${nm} of them mod manuals`)}</div></a>
+    <a class="card" href="#/interactions"><div class="stat">${fmt(R.length)}</div><h3>${T('Recettes', 'Recipes')}</h3><div class="muted small">${T('et les liens qu\'elles dessinent entre les mods', 'and the links they draw between mods')}</div></a>
   </div>
-  <h2>The worlds</h2>
+  <h2>${T('Les mondes', 'The worlds')}</h2>
   <div class="grid">${pl.map(planetCard).join('')}</div>
-  <h2>Start here</h2>
+  <h2>${T('Pour commencer', 'Start here')}</h2>
   <div class="grid">
-    <a class="card" href="#/doc/mechanics"><h3>How Orrery works</h3><div class="muted small">looping worlds, the seam, the sky clock, launch windows, settings</div></a>
-    <a class="card" href="#/doc/about"><h3>About the mod</h3><div class="muted small">what Orrery is, alone or in a pack</div></a>
-    <a class="card" href="#/doc/modpack"><h3>About the modpack</h3><div class="muted small">Orrery: Finite Worlds, where the world runs out</div></a>
+    <a class="card" href="#/doc/mechanics"><h3>${T('Comment marche Orrery', 'How Orrery works')}</h3><div class="muted small">${T('mondes qui bouclent, couture, horloge du ciel, fenêtres de lancement, réglages', 'looping worlds, the seam, the sky clock, launch windows, settings')}</div></a>
+    <a class="card" href="#/doc/about"><h3>${T('À propos du mod', 'About the mod')}</h3><div class="muted small">${T('ce qu\'est Orrery, seul ou dans un pack', 'what Orrery is, alone or in a pack')}</div></a>
+    <a class="card" href="#/doc/modpack"><h3>${T('À propos du modpack', 'About the modpack')}</h3><div class="muted small">${T('Orrery: Finite Worlds, où le monde s\'épuise', 'Orrery: Finite Worlds, where the world runs out')}</div></a>
   </div>
   ${credits()}
-  <p class="muted small">Built on ${esc(W.meta.built)}. Bugs and questions: <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">Orrery-issues</a>.</p>`)
+  <p class="muted small">${T('Construit le', 'Built on')} ${esc(W.meta.built)}. ${T('Bugs et questions', 'Bugs and questions')} : <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">Orrery-issues</a>.</p>`)
 }
 function credits () {
-  return `<div class="credits"><b>Credits.</b> Item names, textures and logos belong to the authors of each mod (credited on
+  const issues = '<a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">Orrery-issues</a>'
+  return `<div class="credits">${T(`<b>Crédits.</b> Les noms, textures et logos des items appartiennent aux auteurs de chaque mod (crédités sur
+    chaque page de mod) et à Mojang pour ceux de Minecraft. Ils sont montrés ici pour documenter le pack. Si tu as fait l'un de ces mods et
+    veux que ses images soient retirées, ouvre un ticket sur ${issues} : elles le seront. Produit non officiel de Minecraft, ni approuvé par
+    Mojang ou Microsoft, ni associé à eux.`, `<b>Credits.</b> Item names, textures and logos belong to the authors of each mod (credited on
     every mod page) and to Mojang for Minecraft's. They are shown here to document the pack. If you made one of these mods and want its
-    images taken down, open an issue on <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">Orrery-issues</a>
-    and they will be removed. Not an official Minecraft product; not approved by or associated with Mojang or Microsoft.</div>`
+    images taken down, open an issue on ${issues} and they will be removed. Not an official Minecraft product; not approved by or associated with Mojang or Microsoft.`)}</div>`
 }
 
 function planetCard (p) {
@@ -203,7 +214,8 @@ pages.planets = () => {
   return page(T('Planètes', 'Planets'), '', `<h1>${T('Le système', 'The solar system')}</h1>
   <p class="lead">${T(`Chaque corps vient du registre <code>orrery:bodies</code> : bloc <code>wrap</code> (le monde boucle),
   <code>orbit</code> (l'horloge orbitale) et <code>sky</code> (son disque dans le ciel).`,
-  'Every world and moon, where it orbits, how big it is and whether it loops. Click one for its page.')}</p>
+  'Every world and moon, where it orbits, how big it is and whether it loops. Click one for its page.',
+  'Chaque monde et chaque lune, ce qu\'il orbite, sa taille et s\'il boucle. Clique sur l\'un d\'eux pour sa page.')}</p>
   ${systemSvg(bodies)}
   <h2>${T('Les mondes', 'The worlds')}</h2><div class="grid">${W.planets.filter(p => !p.lab).map(planetCard).join('')}</div>
   ${PUB ? '' : `<h2>Dimensions de labo</h2><div class="grid">${W.planets.filter(p => p.lab).map(planetCard).join('')}</div>`}`)
@@ -242,7 +254,7 @@ pages.planet = id => {
   if (w) {
     rows.push([T('Période', 'Size'), `${fmt(w.period_x)} × ${fmt(w.period_z)} ${T('blocs', 'blocks')}`], ['Chunks', fmt(p.chunks)], [T('Couture', 'Seam'), `x, z = ±${fmt(w.period_x / 2)}`],
       [T('Tour à pied', 'Lap on foot'), `~${p.walkMin} min`], [T('Terrain bouclé', 'Terrain loops'), w.wrap_terrain ? T('oui', 'yes') : T('non (position seulement)', 'no (position only)')])
-  } else rows.push([T('Bouclage', 'Loops'), T('non (pas de bloc wrap)', 'no')])
+  } else rows.push([T('Bouclage', 'Loops'), T('non (pas de bloc wrap)', 'no', 'non')])
   if (o) rows.push([T('Orbite autour de', 'Orbits'), PLANETS.has(o.parent) ? `<a href="#/planet/${enc(o.parent)}">${esc(PLANETS.get(o.parent).name)}</a>` : esc(o.parent)],
     [T('Année', 'Year'), T(`${fmt(o.period_ticks / 24000)} jours MC (${fmt(o.period_ticks)} ticks)`, `${fmt(o.period_ticks / 24000)} MC days (${fmt(o.period_ticks)} ticks)`)], [T('Rayon orbital', 'Orbital radius'), fmt(o.radius)],
     [T('Inclinaison', 'Inclination'), o.inclination_deg + '°'])
@@ -258,9 +270,12 @@ pages.planet = id => {
   }
   if (p.notes) h += p.notes
   if (p.ores.length) {
-    h += PUB ? `<h2>Natural resources</h2><p class="muted small">Measured on ${fmt(p.measured.chunks)} chunks with the full modpack, before the
+    h += PUB ? T(`<h2>Ressources naturelles</h2><p class="muted small">Mesuré sur ${fmt(p.measured.chunks)} chunks avec le modpack complet, avant les
+      derniers changements du terrain (grottes) : lis ces nombres comme des ordres de grandeur. ${w ? `Stock estimé = densité × les ${fmt(p.chunks)} chunks de la planète (taille Standard).` : ''}</p>
+      <table class="ores"><tr><th>Ressource</th><th>Blocs</th><th>Mod(s)</th><th>par chunk</th>${w ? '<th>stock estimé</th>' : ''}<th>Y</th></tr>`,
+      `<h2>Natural resources</h2><p class="muted small">Measured on ${fmt(p.measured.chunks)} chunks with the full modpack, before the
       latest worldgen changes (caves): read the numbers as orders of magnitude. ${w ? `Estimated stock = density × the planet's ${fmt(p.chunks)} chunks (Standard size).` : ''}</p>
-      <table class="ores"><tr><th>Resource</th><th>Blocks</th><th>Mod(s)</th><th>per chunk</th>${w ? '<th>estimated stock</th>' : ''}<th>Y</th></tr>`
+      <table class="ores"><tr><th>Resource</th><th>Blocks</th><th>Mod(s)</th><th>per chunk</th>${w ? '<th>estimated stock</th>' : ''}<th>Y</th></tr>`)
       : `<h2>Ressources naturelles</h2><p class="muted small">Mesuré sur ${fmt(p.measured.chunks)} chunks (${esc(p.measured.label)}), modpack complet.
       ${w ? `Stock estimé = densité × ${fmt(p.chunks)} chunks de la planète.` : ''} Source : <a href="#/doc/ressources-naturelles">inventaire des ressources naturelles</a>.</p>
       <table class="ores"><tr><th>Ressource</th><th>Blocs</th><th>Mod(s)</th><th>par chunk</th>${w ? '<th>stock estimé</th>' : ''}<th>Y</th></tr>`
@@ -289,7 +304,8 @@ pages.mods = () => {
   const cats = [...new Set(W.mods.flatMap(m => m.modlist.map(r => r.section)))].sort()
   const h = `<h1>${T('Mods du pack', 'Mods in the pack')}</h1><p class="lead">${T(`${W.mods.length} mods : la liste packwiz de la branche <code>${esc(W.meta.packRef)}</code>, plus Orrery.
     Chaque page croise la liste des mods, les audits et ce que les scripts KubeJS du pack changent.`,
-    `${W.mods.length} mods. Each page shows the mod's items, how it connects to other mods, and what the pack changed in its recipes.`)}</p>
+    `${W.mods.length} mods. Each page shows the mod's items, how it connects to other mods, and what the pack changed in its recipes.`,
+    `${W.mods.length} mods. Chaque page montre les items du mod, ses liens avec les autres mods et ce que le pack a changé à ses recettes.`)}</p>
     <div class="toolbar"><input id="mf" placeholder="${T('Filtrer…', 'Filter…')}" value="${esc(modFilter.q)}">
     ${PUB ? '<select id="mc" hidden><option value=""></option></select>' : `<select id="mc"><option value="">Toutes les catégories</option>${cats.map(c => `<option ${c === modFilter.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`}
     <select id="mx"><option value="">${T('Tous', 'All')}</option><option value="touched" ${modFilter.flag === 'touched' ? 'selected' : ''}>${T('Retouchés par le pack', 'Changed by the pack')}</option>
@@ -344,7 +360,7 @@ pages.mod = slug => {
     h += `<h2>${T('Ce que le pack change', 'What the pack changes')}</h2>`
     if (kj.removed.length) h += `<h3>${T('Recettes retirées', 'Removed recipes')} (${kj.removed.length})</h3><div class="recipes">${kj.removed.map(id => recipeCard(id, R[RBYID.get(id)][1])).join('')}</div>`
     if (kj.modified.length) h += `<h3>${T('Recettes modifiées', 'Changed recipes')} (${kj.modified.length})</h3><div class="recipes">${kj.modified.map(id => recipeCard(id, R[RBYID.get(id)][1])).join('')}</div>`
-    if (m.worldgen.length) h += `<h3>${T('Génération et données remplacées', 'Worldgen and data replaced')}</h3><p class="muted small">${T('Fichiers de <code>modpack/kubejs/data/</code> qui écrasent ceux du mod :', 'Files of the pack that override the mod\'s own:')}</p><ul>${m.worldgen.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>`
+    if (m.worldgen.length) h += `<h3>${T('Génération et données remplacées', 'Worldgen and data replaced')}</h3><p class="muted small">${T('Fichiers de <code>modpack/kubejs/data/</code> qui écrasent ceux du mod :', 'Files of the pack that override the mod\'s own:', 'Fichiers du pack qui remplacent ceux du mod :')}</p><ul>${m.worldgen.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>`
   }
   if (m.mentions.length) {
     h += '<h2>Dans les audits et décisions</h2>' + m.mentions.map(x => `<div class="mention"><div class="src"><a href="#/doc/${enc(docSlug(x.doc))}/${enc(x.anchor)}">${esc(x.doc)} › ${esc(x.head)}</a></div>${x.html}</div>`).join('')
@@ -359,8 +375,8 @@ pages.mod = slug => {
     h += `<h2>Items${m.itemCount > m.items.length ? ` <span class="muted small">(${T(`${m.items.length} premiers sur ${fmt(m.itemCount)}`, `first ${m.items.length} of ${fmt(m.itemCount)}`)})</span>` : ''}</h2>
       <div class="gallery">${m.items.map(id => `<a href="#/item/${enc(id)}" data-item="${esc(id)}">${icon(itemInfo(id)[2], 32)}</a>`).join('')}</div>`
   }
-  if (PUB) h += `<p class="muted small" style="margin-top:28px">${esc(m.name)}${m.authors ? ' by ' + esc(m.authors) : ''}. Names, textures and logo © their authors, shown to document the pack.
-    Mod author and want them removed? <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">Open an issue</a>.</p>`
+  if (PUB) h += `<p class="muted small" style="margin-top:28px">${esc(m.name)}${m.authors ? T(' par ', ' by ') + esc(m.authors) : ''}. ${T('Noms, textures et logo © leurs auteurs, montrés pour documenter le pack. Tu es l\'auteur du mod et veux les retirer ?', 'Names, textures and logo © their authors, shown to document the pack. Mod author and want them removed?')}
+    <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">${T('Ouvre un ticket', 'Open an issue')}</a>.</p>`
   return page(m.name, '<a href="#/mods">Mods</a>', h + '</div>')
 }
 function bars (title, list) {
@@ -389,7 +405,7 @@ pages.item = id => {
     <table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table></aside><h1>${esc(name)}</h1>`
   const status = prod.map(i => R[i][1].st).filter(Boolean)
   if (prod.length && status.length === prod.length && status.every(s => s === 'removed')) {
-    h += `<div class="keyres" style="border-color:rgba(224,108,95,.6)"><b style="color:var(--red)">${T('Non fabricable dans le pack', 'Not craftable in the pack')}</b><span>${esc(R[prod[0]][1].why || '')}</span></div>`
+    h += `<div class="keyres" style="border-color:rgba(224,108,95,.6)"><b style="color:var(--red)">${T('Non fabricable dans le pack', 'Not craftable in the pack')}</b><span>${esc(why(R[prod[0]][1].why || ''))}</span></div>`
   }
   const nr = n => `${n} ${T('recette', 'recipe')}${n > 1 ? 's' : ''}`
   h += `<h2>${T('Obtention', 'How to get it')} <span class="muted small">(${nr(prod.length)})</span></h2>`
@@ -432,7 +448,9 @@ pages.retouches = () => {
   <p class="lead">${T(`Tout ce que les scripts KubeJS et les datapacks du pack changent aux recettes des mods, lu dans
   <code>modpack/kubejs/</code> et appliqué aux recettes des jars. Le pourquoi de chaque décision est dans
   <a href="#/doc/retouches">Retouches du pack</a>.`, `Everything the pack's KubeJS scripts and datapacks change in the mods' recipes, with the reason for each
-  change. Matter is finite here: most changes close an endless source of items or tie a machine to a planet.`)}</p>
+  change. Matter is finite here: most changes close an endless source of items or tie a machine to a planet.`,
+  `Tout ce que les scripts KubeJS et les datapacks du pack changent aux recettes des mods, avec la raison de chaque changement. Ici la
+  matière est finie : la plupart des changements ferment une source d'items sans fin ou attachent une machine à une planète.`)}</p>
   <div class="grid"><a class="card" href="#/retouches/removed"><div class="stat" style="color:var(--red)">${by('removed').length}</div><h3>${T('retirées', 'removed')}</h3></a>
   <a class="card" href="#/retouches/modified"><div class="stat">${by('modified').length}</div><h3>${T('modifiées', 'changed')}</h3></a>
   <a class="card" href="#/retouches/added"><div class="stat" style="color:var(--green)">${by('added').length}</div><h3>${T('ajoutées', 'added')}</h3></a>
@@ -453,7 +471,7 @@ pages.retouchesList = st => {
   list.forEach(([id, r]) => { (g[r.why || '—'] = g[r.why || '—'] || []).push([id, r]) })
   const title = { removed: T('Recettes retirées', 'Removed recipes'), modified: T('Recettes modifiées', 'Changed recipes'), added: T('Recettes ajoutées', 'Added recipes') }[st]
   return page(title, `<a href="#/retouches">${T('Retouches', 'Pack changes')}</a>`, `<h1>${title} <span class="muted">(${list.length})</span></h1>` +
-    Object.entries(g).map(([why, l]) => `<h2>${esc(why)} <span class="muted small">(${l.length})</span></h2><div class="recipes">${l.map(([id, r]) => recipeCard(id, r)).join('')}</div>`).join(''))
+    Object.entries(g).map(([w, l]) => `<h2>${esc(why(w))} <span class="muted small">(${l.length})</span></h2><div class="recipes">${l.map(([id, r]) => recipeCard(id, r)).join('')}</div>`).join(''))
 }
 
 // ---- endgame tree
@@ -487,7 +505,9 @@ pages.endgame = () => {
     (mod Orrery, G5/G6) qui fabrique le trophée, le <b>planétaire de poche</b>. Arbres générés depuis
     <code>orrery_endgame.js</code>. Le document de conception : <a href="#/doc/endgame">Craft de fin de jeu</a>.`,
     `The endgame craft: seven pieces, one from each world, set into the Grand Orrery, which makes the trophy, the
-    <b>pocket orrery</b>. Each tree below goes down to the raw materials.`)}</p>
+    <b>pocket orrery</b>. Each tree below goes down to the raw materials.`,
+    `Le craft de fin de jeu : sept pièces, une par monde, posées dans le grand planétaire, qui fabrique le trophée, le
+    <b>planétaire de poche</b>. Chaque arbre ci-dessous descend jusqu'aux matières premières.`)}</p>
     <h2>${T('La machine et le trophée', 'The machine and the trophy')}</h2><p>${T(`${itemChip('orrery:grand_orrery', 32)} prend une pièce par emplacement et fabrique ${itemChip('orrery:pocket_orrery', 24)}, un par joueur.`,
     `${itemChip('orrery:grand_orrery', 32)} takes one piece in each slot and makes ${itemChip('orrery:pocket_orrery', 24)}, one per player.`)}</p>
     <div class="recipes">${(producedBy.get('orrery:grand_orrery') || []).map(i => recipeCard(R[i][0], R[i][1])).join('')}</div>${blocks}`)
@@ -515,7 +535,7 @@ pages.interactions = () => {
   <table><tr><th>${T('Recette', 'Recipe')}</th><th>${T('Avant', 'Before')}</th><th></th><th>${T('Après', 'After')}</th><th>${T('Pourquoi', 'Why')}</th></tr>${repl.map(o => {
     const target = o.filter.replace(/^(id|output) = /, '')
     const recId = RBYID.has(target) ? target : null
-    return `<tr><td>${recId ? recipeLink(recId) : `<code>${esc(o.filter)}</code>`}</td><td>${stackLabel(o.from)}</td><td>➜</td><td>${stackLabel(o.to)}</td><td class="small">${esc(o.why || '')}</td></tr>`
+    return `<tr><td>${recId ? recipeLink(recId) : `<code>${esc(o.filter)}</code>`}</td><td>${stackLabel(o.from)}</td><td>➜</td><td>${stackLabel(o.to)}</td><td class="small">${esc(why(o.why || ''))}</td></tr>`
   }).join('')}</table>
   <h2>${T('Ressources clés des planètes, par mod qui les consomme', 'Planet key resources, by the mods that use them')}</h2>
   ${gates.map(([p, n, mods]) => `<h3><a href="#/planet/${enc(p.id)}">${esc(p.name)}</a> · ${itemChip(p.keyItem, 20)} <span class="muted small">${n} ${T('recettes', 'recipes')}</span></h3>
@@ -538,8 +558,8 @@ function stackLabel (s) {
 }
 
 // ---- quests
-let QLANG = (() => { try { return localStorage.getItem('wiki.qlang') || (PUB ? 'en' : 'fr') } catch (e) { return PUB ? 'en' : 'fr' } })()
-window.setQLang = l => { QLANG = l; try { localStorage.setItem('wiki.qlang', l) } catch (e) {} ; route() }
+let QLANG = PUB ? LANG : (() => { try { return localStorage.getItem('wiki.qlang') || 'fr' } catch (e) { return 'fr' } })()
+window.setQLang = l => { if (PUB) return window.setLang(l); QLANG = l; try { localStorage.setItem('wiki.qlang', l) } catch (e) {} ; route() }
 const qt = (o, f) => (QLANG === 'fr' && o && o.fr && o.fr[f] != null) ? o.fr[f] : (o || {})[f]
 const QGROUPS = { main: ['Ligne principale', 'Main line'], side: ['Chapitres annexes', 'Side chapters'] }
 const groupTitle = g => { const x = (W.quests.groups || {})[g]; return x ? (QLANG === 'fr' && x.fr ? x.fr : x.title) : (QGROUPS[g] ? QGROUPS[g][QLANG === 'fr' ? 0 : 1] : g) }
@@ -575,13 +595,14 @@ pages.quests = (ch, qk) => {
       <span class="qlabel" style="left:${x}px;top:${y + sz / 2 + 4}px">${esc(qt(q, 'title'))}</span>`
   }).join('')
   const q = byKey.get(qk)
-  let panel = `<div class="qpanel muted">${T('Clique une quête pour lire son texte, ses tâches et ses récompenses. Bordure violette : tâche qui attend un gate (WIP). Pointillés : optionnelle.', 'Click a quest to read its text, tasks and rewards. Purple border: a task not available yet. Dashed: optional.')}</div>`
+  let panel = `<div class="qpanel muted">${T('Clique une quête pour lire son texte, ses tâches et ses récompenses. Bordure violette : tâche qui attend un gate (WIP). Pointillés : optionnelle.', 'Click a quest to read its text, tasks and rewards. Purple border: a task not available yet. Dashed: optional.',
+    'Clique une quête pour lire son texte, ses tâches et ses récompenses. Bordure violette : tâche pas encore disponible. Pointillés : optionnelle.')}</div>`
   if (q) {
     const ext = (q.deps || []).filter(d => !byKey.has(d))
     const ftask = (t, i) => (QLANG === 'fr' && q.fr && q.fr.tasks && q.fr.tasks[i] != null) ? { ...t, title: q.fr.tasks[i] } : t
     panel = `<div class="qpanel"><h2 style="margin-top:0">${esc(qt(q, 'title'))}</h2><p class="muted">${esc(qt(q, 'subtitle') || '')}</p>
       ${(qt(q, 'description') || []).map(l => l === '' ? '' : `<p>${mcText(l)}</p>`).join('')}
-      <h3>${T('Tâches', 'Tasks')}</h3><ul>${(q.tasks || []).map((t, i) => `<li>${taskLabel(ftask(t, i))}${t.needs ? ` <span class="badge b-info">${PUB ? 'not available yet' : 'attend ' + esc(t.needs)}</span>` : ''}</li>`).join('')}</ul>
+      <h3>${T('Tâches', 'Tasks')}</h3><ul>${(q.tasks || []).map((t, i) => `<li>${taskLabel(ftask(t, i))}${t.needs ? ` <span class="badge b-info">${PUB ? T('pas encore disponible', 'not available yet') : 'attend ' + esc(t.needs)}</span>` : ''}</li>`).join('')}</ul>
       ${(q.rewards || []).length ? `<h3>${T('Récompenses', 'Rewards')}</h3><ul>${q.rewards.map(r => `<li>${r.item ? itemChip(r.item, 20) + (r.count > 1 ? ' × ' + r.count : '') : r.table ? T(`table « ${esc(qt(W.quests.tables[r.table], 'title') || r.table)} »`, `loot table "${esc(qt(W.quests.tables[r.table], 'title') || r.table)}"`) : esc(r.type)}</li>`).join('')}</ul>` : ''}
       ${(q.deps || []).length ? `<p class="small muted">${T('Après', 'After')} : ${q.deps.map(d => byKey.has(d) ? `<a href="#/quests/${enc(c.key)}/${enc(d)}">${esc(qt(byKey.get(d), 'title'))}</a>` : esc(d)).join(', ')}${ext.length ? '' : ''}</p>` : ''}
       ${PUB ? '' : `<p class="small muted">Clé <code>${esc(c.key)}.${esc(q.key)}</code> · source <code>modpack/questbook/${esc(c.file)}</code></p>`}</div>`
@@ -589,7 +610,8 @@ pages.quests = (ch, qk) => {
   return page(qt(c, 'title'), '<a href="#/quests">Questbook</a>', `${lang}<h1>${esc(qt(c, 'title'))}</h1><p class="lead">${esc(qt(c, 'subtitle') || '')}</p>${nav}
     <div class="qmap" style="height:${Math.min(hgt, 720)}px"><div style="position:relative;width:${w}px;height:${hgt}px">
     <svg class="links" width="${w}" height="${hgt}">${lines}</svg>${nodes}</div></div>${panel}
-    <p class="muted small">${T('Le questbook est écrit en anglais (<code>modpack/questbook/*.toml</code>) et traduit en français dans <code>modpack/questbook/fr_fr/</code> ; une quête sans traduction s\'affiche en anglais.', 'The questbook is written in English and translated into French; a quest without a translation shows in English.')}</p>`)
+    <p class="muted small">${T('Le questbook est écrit en anglais (<code>modpack/questbook/*.toml</code>) et traduit en français dans <code>modpack/questbook/fr_fr/</code> ; une quête sans traduction s\'affiche en anglais.', 'The questbook is written in English and translated into French; a quest without a translation shows in English.',
+    'Le questbook est écrit en anglais et traduit en français ; une quête sans traduction s\'affiche en anglais.')}</p>`)
 }
 function taskLabel (t) {
   if (t.type === 'item') return itemChip(t.item, 20) + (t.count > 1 ? ' × ' + t.count : '') + (t.title ? ` <span class="muted">${esc(t.title)}</span>` : '')
@@ -684,13 +706,13 @@ function nav () {
   Object.values(groups).forEach(l => l.sort((a, b) => (a.order || 50) - (b.order || 50)))
   const docLinks = g => (groups[g] || []).map(d => `<a href="#/doc/${enc(d.slug)}">${esc(d.title)}</a>`).join('')
   if (PUB) {
-    $('#nav').innerHTML = `<a href="#/">Home</a>
-    <h4>The game</h4><a href="#/planets">Planets</a>${W.planets.filter(p => p.body.wrap).map(p => `<a href="#/planet/${enc(p.id)}" style="padding-left:18px">${icon(picon(p), 20)}${esc(p.name)}</a>`).join('')}
+    $('#nav').innerHTML = `<a href="#/">${T('Accueil', 'Home')}</a>
+    <h4>${T('Le jeu', 'The game')}</h4><a href="#/planets">${T('Planètes', 'Planets')}</a>${W.planets.filter(p => p.body.wrap).map(p => `<a href="#/planet/${enc(p.id)}" style="padding-left:18px">${icon(picon(p), 20)}${esc(p.name)}</a>`).join('')}
     ${docLinks('Orrery')}
-    <h4>Modpack</h4>${docLinks('Modpack')}<a href="#/mods">Mods</a><a href="#/retouches">Pack changes</a><a href="#/endgame">Grand Orrery</a>
+    <h4>Modpack</h4>${docLinks('Modpack')}<a href="#/mods">Mods</a><a href="#/retouches">${T('Retouches du pack', 'Pack changes')}</a><a href="#/endgame">${T('Grand planétaire', 'Grand Orrery')}</a>
     <a href="#/interactions">Interactions</a><a href="#/quests">Questbook</a>
-    <h4>Links</h4><a href="https://www.curseforge.com/projects/1863434" target="_blank" rel="noopener">Orrery on CurseForge</a>
-    <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">Report a bug</a>`
+    <h4>${T('Liens', 'Links')}</h4><a href="https://www.curseforge.com/projects/1863434" target="_blank" rel="noopener">${T('Orrery sur CurseForge', 'Orrery on CurseForge')}</a>
+    <a href="https://github.com/Dr1mS/Orrery-issues/issues" target="_blank" rel="noopener">${T('Signaler un bug', 'Report a bug')}</a>`
     return
   }
   $('#nav').innerHTML = `<a href="#/">Accueil</a>
@@ -749,18 +771,40 @@ function route () {
   else if (p0 === 'quests') html = pages.quests(p1, p2)
   else if (p0 === 'doc') html = pages.doc(p1, p2)
   else if (p0 === 'search') html = pages.search(parts.slice(1).join('/'))
-  else if (p0 === 'credits') html = page('Credits', '', '<h1>Credits</h1>' + credits())
+  else if (p0 === 'credits') html = page(T('Crédits', 'Credits'), '', `<h1>${T('Crédits', 'Credits')}</h1>` + credits())
   else html = notFound()
   $('#main').innerHTML = html
   if (p0 !== 'doc' && !(p0 === 'quests' && p2)) window.scrollTo(0, 0)
   markNav()
 }
-if (PUB) {
-  document.documentElement.lang = 'en'
-  $('#q').placeholder = 'Search an item, a mod, a planet, a page…'
-  $('.tag-private').textContent = 'alpha'
-  document.querySelector('.loading') && (document.querySelector('.loading').textContent = 'Loading…')
+// ---- language switch (players' edition): swaps the French or English text into the data, then redraws
+const EN = { items: {}, types: null }
+function applyLang (l) {
+  LANG = l; QLANG = l
+  try { localStorage.setItem('wiki.lang', l) } catch (e) {}
+  const fr = l === 'fr'
+  for (const id in (W.itemsFr || {})) {
+    if (!(id in EN.items)) EN.items[id] = W.items[id][0]
+    W.items[id][0] = fr ? W.itemsFr[id] : EN.items[id]
+  }
+  if (W.typeNamesFr) { EN.types = EN.types || W.typeNames; W.typeNames = fr ? W.typeNamesFr : EN.types }
+  W.planets.forEach(p => {
+    p._en = p._en || { name: p.name, blurb: p.blurb, key: p.key, keyNote: p.keyNote, notes: p.notes }
+    Object.assign(p, fr && p.fr ? { ...p._en, ...Object.fromEntries(Object.entries(p.fr).filter(([, v]) => v)) } : p._en)
+    p.ores.forEach(o => { o._en = o._en || o.label; o.label = fr && o.labelFr ? o.labelFr : o._en })
+  })
+  W.docs.forEach(d => {
+    d._en = d._en || { title: d.title, html: d.html, toc: d.toc }
+    Object.assign(d, fr && d.fr ? d.fr : d._en)
+  })
+  W.modNames.c = fr ? 'Tags communs' : 'Common tags'
+  document.documentElement.lang = l
+  $('#q').placeholder = T('Chercher un item, un mod, une planète, une page…', 'Search an item, a mod, a planet, a page…')
+  $('.tag-private').innerHTML = ['en', 'fr'].map(k => `<a href="javascript:setLang('${k}')" class="${k === l ? 'on' : ''}">${k.toUpperCase()}</a>`).join(' · ')
+  SEARCH = null
 }
+window.setLang = l => { applyLang(l); nav(); route() }
+if (PUB) applyLang(LANG)
 nav(); setupSearch(); setupTips()
 window.addEventListener('hashchange', route)
 route()
